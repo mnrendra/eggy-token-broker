@@ -1,0 +1,7 @@
+node_modules/
+.test-build/
+.vercel/
+.env
+.env.local
+*.pem
+.vercel
