@@ -5,9 +5,17 @@
   "description": "Exchange GitHub Actions OIDC tokens for short-lived, repository-scoped GitHub App installation tokens without exposing the App private key to workflows.",
   "type": "module",
   "license": "MIT",
+  "author": {
+    "name": "Muhammad Nur Rendra",
+    "url": "https://github.com/mnrendra"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/mnrendra/eggy-token-broker.git"
+  },
+  "homepage": "https://github.com/mnrendra/eggy-token-broker#readme",
+  "bugs": {
+    "url": "https://github.com/mnrendra/eggy-token-broker/issues"
   },
   "engines": {
     "node": ">=22.0.0"
@@ -27,7 +35,7 @@
     "jose": "^6.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "^5.7.0"
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

@@ -135,3 +135,57 @@ test('rejects a Bearer value that is not a compact JWS', async () => {
   assert.equal(response.status, 401)
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
 })
+
+test('rejects pull request merge refs and cross-repo workflows before fetching policy from GitHub', async () => {
+  let policyFetches = 0
+  const previousLog = console.log
+  console.log = () => {}
+
+  try {
+    for (const badRef of [
+      'octo/example/.github/workflows/pr.yml@refs/pull/12/merge',
+      'evil/other/.github/workflows/release.yml@refs/heads/main',
+      'octo/example/.github/workflows/release.yml@refs/tags/v1.0.0'
+    ]) {
+      const handler = createTokenHandler({
+        verifyGitHubOidcToken: async () => ({
+          owner: 'octo',
+          repo: 'example',
+          repository: 'octo/example',
+          repositoryId: '123',
+          ownerId: '456',
+          jobWorkflowRef: badRef,
+          eventName: 'pull_request',
+          actor: 'octocat',
+          runId: '789',
+          jti: 'unique-test-id',
+          expiresAt: 1_900_000_000
+        }),
+        assertNotBlocked: async () => {},
+        enforceRateLimits: async () => {},
+        consumeOidcJti: async () => {},
+        fetchRepoPolicyFile: async () => {
+          policyFetches += 1
+          return '{"policies":[]}'
+        },
+        mintScopedToken: async () => ({
+          token: 'github-token',
+          expiresAt: '2030-01-01T00:00:00Z',
+          permissions: {}
+        })
+      })
+
+      const res = await handler(
+        new Request('https://broker.example/api/token', {
+          method: 'POST',
+          headers: { authorization: 'Bearer test-oidc.token-header.signature' }
+        })
+      )
+      assert.equal(res.status, 403, badRef)
+    }
+
+    assert.equal(policyFetches, 0)
+  } finally {
+    console.log = previousLog
+  }
+})

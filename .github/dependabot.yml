@@ -2,9 +2,15 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
+    commit-message:
+      prefix: "chore"
     schedule:
       interval: weekly
   - package-ecosystem: npm
     directory: /
+    target-branch: dev
+    commit-message:
+      prefix: "chore"
     schedule:
       interval: weekly

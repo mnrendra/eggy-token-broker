@@ -1,8 +1,8 @@
 node_modules/
 .test-build/
 .vercel/
-.env
-.env.local
+.DS_Store
 *.pem
-.vercel
 .env*
+!.env.example
+.vercel
