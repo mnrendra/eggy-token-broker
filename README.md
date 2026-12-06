@@ -118,9 +118,12 @@ pnpm serve
 
 The local server listens on port `3000`. Check its configuration status with `pnpm check:health`. Deploy with `pnpm deploy:preview` or `pnpm deploy:prod`.
 
-## Security
+## Contributing & Support
 
-See [SECURITY.md](./SECURITY.md) to report a vulnerability.
+- [Contributing Guidelines](./CONTRIBUTING.md)
+- [Code of Conduct](./CODE_OF_CONDUCT.md)
+- [Support](./SUPPORT.md)
+- [Security Policy](./SECURITY.md)
 
 ## License
 
