@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  release:
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Install semantic-release
+        run: |
+          npm install --no-save --no-audit --no-fund \
+            --prefix "$RUNNER_TEMP/semantic-release" \
+            semantic-release@25.0.9 \
+            conventional-changelog-conventionalcommits@9.3.1
+      - name: Run semantic-release and sync floating tags
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node --input-type=module <<'EOF'
+          import { execFileSync } from "node:child_process";
+
+          const STABLE_TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
+
+          const tagsAtHead = () =>
+            new Set(
+              execFileSync("git", ["tag", "--points-at", "HEAD"], { encoding: "utf8" })
+                .split("\n")
+                .map((s) => s.trim())
+                .filter(Boolean)
+            );
+
+          const before = tagsAtHead();
+
+          execFileSync(
+            `${process.env.RUNNER_TEMP}/semantic-release/node_modules/.bin/semantic-release`,
+            [],
+            { stdio: "inherit" }
+          );
+
+          const created = [...tagsAtHead()].filter((t) => !before.has(t));
+          const stableTag = created.find((t) => STABLE_TAG_RE.test(t));
+          if (!stableTag) process.exit(0);
+
+          const [, major, minor] = stableTag.match(STABLE_TAG_RE);
+          const apiBase = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
+          const repo = process.env.GITHUB_REPOSITORY;
+          const sha = process.env.GITHUB_SHA;
+          const headers = {
+            Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "eggy-token-broker-release",
+          };
+
+          for (const floating of [`v${major}`, `v${major}.${minor}`]) {
+            const createRes = await fetch(`${apiBase}/repos/${repo}/git/refs`, {
+              method: "POST",
+              headers,
+              redirect: "error",
+              signal: AbortSignal.timeout(15000),
+              body: JSON.stringify({ ref: `refs/tags/${floating}`, sha }),
+            });
+            if (createRes.status === 201) {
+              console.log(`Created floating tag ${floating} -> ${sha}`);
+              continue;
+            }
+            if (createRes.status !== 422) {
+              throw new Error(`Failed to create ${floating}: HTTP ${createRes.status}`);
+            }
+            const updateRes = await fetch(`${apiBase}/repos/${repo}/git/refs/tags/${floating}`, {
+              method: "PATCH",
+              headers,
+              redirect: "error",
+              signal: AbortSignal.timeout(15000),
+              body: JSON.stringify({ sha, force: true }),
+            });
+            if (!updateRes.ok) {
+              throw new Error(`Failed to update ${floating}: HTTP ${updateRes.status}`);
+            }
+            console.log(`Updated floating tag ${floating} -> ${sha}`);
+          }
+          EOF

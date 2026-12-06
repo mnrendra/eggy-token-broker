@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BrokerHttpError } from './oidc.js'
-import { enforceRateLimits } from './store.js'
+import { enforceRateLimits, jtiTtlSeconds } from './store.js'
 
 const rateLimitNames = [
   'RATE_LIMIT_PER_MINUTE',
@@ -37,4 +37,13 @@ test('rejects malformed or unsafe rate-limit configuration', async () => {
       }
     }
   }
+})
+
+test('keeps replay markers until the OIDC token can no longer be accepted', () => {
+  const now = 1_000_000
+
+  assert.equal(jtiTtlSeconds(now + 300, now), 360)
+  assert.equal(jtiTtlSeconds(now - 30, now), 60)
+  assert.equal(jtiTtlSeconds(now + 86_400, now), 3_600)
+  assert.equal(jtiTtlSeconds(Number.NaN, now), 60)
 })

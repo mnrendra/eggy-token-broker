@@ -50,7 +50,9 @@ test('verifies a GitHub OIDC token and maps its identity claims', async () => {
 
   try {
     await withJwksResponse(async () => {
-      const claims = await verifyGitHubOidcToken(await createToken())
+      const token = await createToken()
+      const claims = await verifyGitHubOidcToken(token)
+      const { exp } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as { exp: number }
 
       assert.deepEqual(claims, {
         owner: 'octo',
@@ -62,7 +64,8 @@ test('verifies a GitHub OIDC token and maps its identity claims', async () => {
         eventName: 'push',
         actor: 'unknown',
         runId: 'unknown',
-        jti: 'oidc-test-jti'
+        jti: 'oidc-test-jti',
+        expiresAt: exp
       })
     })
   } finally {
@@ -105,4 +108,61 @@ test('rejects malformed repository identity claims', async () => {
     if (previousAudience === undefined) delete process.env.OIDC_AUDIENCE
     else process.env.OIDC_AUDIENCE = previousAudience
   }
+})
+
+async function withAudience<T>(run: () => Promise<T>): Promise<T> {
+  const previousAudience = process.env.OIDC_AUDIENCE
+  process.env.OIDC_AUDIENCE = AUDIENCE
+
+  try {
+    return await withJwksResponse(run)
+  } finally {
+    if (previousAudience === undefined) delete process.env.OIDC_AUDIENCE
+    else process.env.OIDC_AUDIENCE = previousAudience
+  }
+}
+
+test('rejects a token issued too long ago even if not yet expired', async () => {
+  await withAudience(async () => {
+    const issuedAt = Math.floor(Date.now() / 1000) - 3600
+    const token = await new SignJWT(validClaims)
+      .setProtectedHeader({ alg: 'RS256', kid: 'oidc-test-key' })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt(issuedAt)
+      .setExpirationTime(issuedAt + 7200)
+      .setJti('old-jti')
+      .sign(privateKey)
+
+    await assert.rejects(
+      verifyGitHubOidcToken(token),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 401
+    )
+  })
+})
+
+test('rejects a token without a jti claim', async () => {
+  await withAudience(async () => {
+    const token = await new SignJWT(validClaims)
+      .setProtectedHeader({ alg: 'RS256', kid: 'oidc-test-key' })
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey)
+
+    await assert.rejects(
+      verifyGitHubOidcToken(token),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 401
+    )
+  })
+})
+
+test('rejects a token with a malformed job_workflow_ref', async () => {
+  await withAudience(async () => {
+    await assert.rejects(
+      verifyGitHubOidcToken(await createToken({ ...validClaims, job_workflow_ref: 'release.yml' })),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 403
+    )
+  })
 })

@@ -10,7 +10,8 @@ const MAX_AUTH_HEADER_BYTES = 8192
 const NO_STORE_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
-  Pragma: 'no-cache'
+  Pragma: 'no-cache',
+  'X-Content-Type-Options': 'nosniff'
 }
 
 function jsonResponse(
@@ -66,7 +67,7 @@ export function createTokenHandler(
         }, 401)
       }
 
-      const match = authHeader.match(/^Bearer\s+(.+)$/i)
+      const match = authHeader.match(/^Bearer\s+([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\s*$/i)
 
       if (!match?.[1]) {
         return jsonResponse({
@@ -74,7 +75,7 @@ export function createTokenHandler(
         }, 401)
       }
 
-      const claims = await dependencies.verifyGitHubOidcToken(match[1].trim())
+      const claims = await dependencies.verifyGitHubOidcToken(match[1])
 
       auditContext = {
         repository: claims.repository,
@@ -89,7 +90,7 @@ export function createTokenHandler(
 
       await dependencies.assertNotBlocked(claims.repositoryId, claims.ownerId)
       await dependencies.enforceRateLimits(claims.repositoryId, claims.ownerId)
-      await dependencies.consumeOidcJti(claims.jti)
+      await dependencies.consumeOidcJti(claims.jti, claims.expiresAt)
 
       const rawPolicy = await dependencies.fetchRepoPolicyFile(claims)
       const policyConfig = parseAndValidatePolicy(rawPolicy)

@@ -70,12 +70,32 @@ export async function assertNotBlocked(
   }
 }
 
+const JTI_MIN_TTL_SECONDS = 60
+const JTI_MAX_TTL_SECONDS = 3_600
+// Must be >= the clock tolerance used when verifying the OIDC token.
+const JTI_TTL_MARGIN_SECONDS = 60
+
+/**
+ * Remember a JTI for at least as long as its OIDC token can still be accepted,
+ * so a captured token cannot be replayed after the marker expires.
+ */
+export function jtiTtlSeconds(
+  expiresAt: number,
+  nowSeconds = Math.floor(Date.now() / 1000)
+): number {
+  const remaining = Number.isFinite(expiresAt) ? expiresAt - nowSeconds : 0
+  const ttl = remaining + JTI_TTL_MARGIN_SECONDS
+
+  return Math.min(JTI_MAX_TTL_SECONDS, Math.max(JTI_MIN_TTL_SECONDS, Math.ceil(ttl)))
+}
+
 export async function consumeOidcJti(
-  jti: string
+  jti: string,
+  expiresAt: number
 ): Promise<void> {
   const redis = getRedis()
 
-  const stored = await redis.set(`gl:jti:${jti}`, '1', { nx: true, ex: 360 })
+  const stored = await redis.set(`gl:jti:${jti}`, '1', { nx: true, ex: jtiTtlSeconds(expiresAt) })
 
   if (stored !== 'OK') {
     throw new BrokerHttpError(401, 'OIDC token replay detected.')

@@ -44,7 +44,7 @@ test('returns a configuration error when the OIDC audience is missing', async ()
   try {
     const request = new Request('https://broker.example/api/token', {
       method: 'POST',
-      headers: { authorization: 'Bearer token' }
+      headers: { authorization: 'Bearer aaa.bbb.ccc' }
     })
 
     const response = await POST(request)
@@ -69,7 +69,8 @@ test('reads the current repository policy for every token request', async () => 
     eventName: 'push',
     actor: 'octocat',
     runId: '789',
-    jti: 'unique-test-id'
+    jti: 'unique-test-id',
+    expiresAt: 1_900_000_000
   }
   let currentPermission: 'read' | 'write' = 'read'
   let policyFetches = 0
@@ -102,7 +103,7 @@ test('reads the current repository policy for every token request', async () => 
   try {
     const request = new Request('https://broker.example/api/token', {
       method: 'POST',
-      headers: { authorization: 'Bearer test-oidc-token' }
+      headers: { authorization: 'Bearer test-oidc.token-header.signature' }
     })
 
     const firstResponse = await handler(request)
@@ -121,4 +122,16 @@ test('reads the current repository policy for every token request', async () => 
   } finally {
     console.log = previousLog
   }
+})
+
+test('rejects a Bearer value that is not a compact JWS', async () => {
+  const request = new Request('https://broker.example/api/token', {
+    method: 'POST',
+    headers: { authorization: 'Bearer not a jwt' }
+  })
+
+  const response = await POST(request)
+
+  assert.equal(response.status, 401)
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
 })

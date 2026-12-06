@@ -1,16 +1,21 @@
 {
   "name": "@mnrendra/eggy-token-broker",
   "version": "0.0.0-development",
+  "private": true,
   "description": "Exchange GitHub Actions OIDC tokens for short-lived, repository-scoped GitHub App installation tokens without exposing the App private key to workflows.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mnrendra/eggy-token-broker.git"
+  },
   "engines": {
     "node": ">=22.0.0"
   },
   "scripts": {
     "serve": "vercel dev --listen 3000",
     "typecheck": "tsc --noEmit",
-    "test": "tsc --noEmit false --outDir .test-build && node --test .test-build/api/health.test.js && node --test .test-build/api/token.test.js && node --test .test-build/lib/github-app.test.js && node --test .test-build/lib/oidc.test.js && node --test .test-build/lib/policy.test.js && node --test .test-build/lib/store.test.js",
+    "test": "rm -rf .test-build && tsc --noEmit false --outDir .test-build && node --test \".test-build/**/*.test.js\"",
     "env:pull": "vercel env pull .env.local",
     "deploy:preview": "vercel",
     "deploy:prod": "vercel --prod",
