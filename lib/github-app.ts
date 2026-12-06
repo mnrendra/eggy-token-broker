@@ -11,6 +11,19 @@ import { getCachedInstallationId, invalidateCachedInstallationId, setCachedInsta
 const GITHUB_API = 'https://api.github.com'
 const UPSTREAM_TIMEOUT_MS = 5000
 const MAX_POLICY_FILE_BYTES = 16_384
+const MAX_UPSTREAM_LOG_CHARS = 512
+
+async function boundedErrorSnippet(res: Response): Promise<string> {
+  try {
+    const raw = await res.text()
+    const singleLine = raw.replace(/[\r\n]+/g, ' ').trim()
+    return singleLine.length > MAX_UPSTREAM_LOG_CHARS
+      ? `${singleLine.slice(0, MAX_UPSTREAM_LOG_CHARS)}…`
+      : singleLine
+  } catch {
+    return ''
+  }
+}
 
 let cachedPrivateKey: KeyObject | null = null
 
@@ -101,20 +114,25 @@ async function resolveInstallationId(
   }
 
   if (!res.ok) {
-    console.error('[eggy-token-broker] Installation lookup failed:', res.status, await res.text())
+    console.error('[eggy-token-broker] Installation lookup failed:', res.status, await boundedErrorSnippet(res))
     throw new BrokerHttpError(502, 'Failed to verify GitHub App installation.')
   }
 
   const data = (await res.json()) as { id?: unknown; account?: { id?: unknown } | null }
   const installationId = data.id
+  const accountId = data.account?.id
 
   if (typeof installationId !== 'number' || !Number.isSafeInteger(installationId) || installationId < 1) {
     throw new BrokerHttpError(502, 'GitHub returned a malformed installation response.')
   }
 
-  // Defense in depth: the installation must belong to the same account (by
-  // immutable ID) as the repository owner asserted by the signed OIDC token.
-  if (data.account?.id !== undefined && String(data.account.id) !== claims.ownerId) {
+  // Fail closed: the installation must always include a numeric account.id matching
+  // the immutable repository_owner_id asserted by the signed OIDC token.
+  if (typeof accountId !== 'number' || !Number.isSafeInteger(accountId) || accountId < 1) {
+    throw new BrokerHttpError(502, 'GitHub returned an installation without a valid account ID.')
+  }
+
+  if (String(accountId) !== claims.ownerId) {
     console.error('[eggy-token-broker] Installation account mismatch for', claims.repository)
     throw new BrokerHttpError(403, 'GitHub App installation does not belong to the repository owner.')
   }
@@ -165,12 +183,12 @@ export async function mintScopedToken(
   }
 
   if (tokenRes.status === 403) {
-    console.error('[eggy-token-broker] Token mint forbidden:', tokenRes.status, await tokenRes.text())
+    console.error('[eggy-token-broker] Token mint forbidden:', tokenRes.status, await boundedErrorSnippet(tokenRes))
     throw new BrokerHttpError(403, 'GitHub App installation cannot access this repository (suspended or not selected).')
   }
 
   if (!tokenRes.ok) {
-    console.error('[eggy-token-broker] Token mint error:', tokenRes.status, await tokenRes.text())
+    console.error('[eggy-token-broker] Token mint error:', tokenRes.status, await boundedErrorSnippet(tokenRes))
     throw new BrokerHttpError(502, 'Failed to mint scoped installation token.')
   }
 
@@ -227,10 +245,22 @@ async function readPolicyAt(
     throw new BrokerHttpError(502, `Failed to read ${path} from GitHub.`)
   }
 
-  const data = (await res.json()) as { type?: string; size?: number; content?: string; encoding?: string }
+  const rawData: unknown = await res.json()
 
-  if (data.type !== undefined && data.type !== 'file') {
+  if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
     throw new BrokerHttpError(403, `${path} must be a regular file.`)
+  }
+
+  const data = rawData as {
+    type?: unknown
+    target?: unknown
+    size?: unknown
+    content?: unknown
+    encoding?: unknown
+  }
+
+  if (data.type !== 'file' || data.target !== undefined) {
+    throw new BrokerHttpError(403, `${path} must be a regular file (symlinks and directories are not allowed).`)
   }
 
   if (typeof data.size === 'number' && data.size > MAX_POLICY_FILE_BYTES) {

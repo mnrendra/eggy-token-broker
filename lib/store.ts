@@ -50,6 +50,16 @@ export async function assertNotBlocked(
   repoId: string,
   ownerId: string
 ): Promise<void> {
+  const allowedOwners = parseCsvSet(process.env.ALLOWED_OWNER_IDS)
+  if (allowedOwners.size > 0 && !allowedOwners.has(ownerId)) {
+    throw new BrokerHttpError(403, 'Repository owner is not in broker allowlist.')
+  }
+
+  const allowedRepos = parseCsvSet(process.env.ALLOWED_REPO_IDS)
+  if (allowedRepos.size > 0 && !allowedRepos.has(repoId)) {
+    throw new BrokerHttpError(403, 'Repository is not in broker allowlist.')
+  }
+
   if (parseCsvSet(process.env.BLOCKED_REPO_IDS).has(repoId)) {
     throw new BrokerHttpError(403, 'Repository is blocked by broker policy.')
   }

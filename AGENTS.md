@@ -5,9 +5,9 @@ Instructions for AI coding agents working in **eggy-token-broker** (a TypeScript
 ## Repository Layout
 
 - `api/token.ts` (`api/token.test.ts`) — `POST /api/token` handler: parses compact-JWS `Bearer` header, orchestrates OIDC verification → blocklist → rate limit → JTI replay consumption → default-branch policy evaluation → scoped token minting, and emits structured JSON audit logs.
-- `api/health.ts` (`api/health.test.ts`) — `GET /api/health` readiness check (configuration presence only; never exposes secret values).
+- `api/health.ts` (`api/health.test.ts`) — `GET /api/health` readiness check reporting `status`, `release_version`, and `deployment_version` (configuration & Vercel deployment metadata only; never exposes secret values).
 - `lib/oidc.ts` (`lib/oidc.test.ts`) — Verifies GitHub Actions OIDC JWTs against `https://token.actions.githubusercontent.com/.well-known/jwks` (`RS256`, `OIDC_AUDIENCE`, `maxTokenAge: 15m`, required `exp`/`iat`/`jti`, strict claim regexes).
-- `lib/store.ts` (`lib/store.test.ts`) — Fail-closed Upstash Redis security store: repo/owner blocklists (`BLOCKED_REPO_IDS`, `BLOCKED_OWNER_IDS`, `gl:blocked:*`), fixed-window rate limits + global circuit breaker, JTI replay prevention (`jtiTtlSeconds`), and installation ID cache.
+- `lib/store.ts` (`lib/store.test.ts`) — Fail-closed Upstash Redis security store: repo/owner allowlists & blocklists (`ALLOWED_REPO_IDS`, `ALLOWED_OWNER_IDS`, `BLOCKED_REPO_IDS`, `BLOCKED_OWNER_IDS`, `gl:blocked:*`), fixed-window rate limits + global circuit breaker, JTI replay prevention (`jtiTtlSeconds`), and installation ID cache.
 - `lib/policy.ts` (`lib/policy.test.ts`) — Parses and validates `.github/eggy-token-policy.json` (max 16 KiB, 1–20 rules, hard permission allowlist) and matches `claims.jobWorkflowRef` + `claims.eventName`.
 - `lib/github-app.ts` (`lib/github-app.test.ts`) — Signs GitHub App RS256 JWTs, resolves/verifies installation ownership (`account.id === claims.ownerId`), mints tokens scoped by immutable `repository_ids`, fetches `.github/eggy-token-policy.json` from the default branch (no `?ref=`), and revokes the temporary `contents:read` token in `finally`.
 - `.github/workflows/{ci,issue,pr,release}.yml` — CI and GitOps governance/release workflows powered by [`mnrendra/eggy-gitops`](https://github.com/mnrendra/eggy-gitops).

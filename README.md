@@ -85,7 +85,7 @@ The broker fetches and checks the policy on every token request, so policy chang
 
 Common error statuses include `401` for a missing, invalid, expired, or replayed OIDC token; `403` for a blocked repository, an installation that cannot access the repository, or a policy denial; `422` when the App installation lacks requested permissions; `429` when a rate limit is exceeded; and `503` when the broker or GitHub is temporarily unavailable.
 
-`GET /api/health` reports whether required configuration variables are present. It does not verify connectivity to GitHub or Redis.
+`GET /api/health` reports whether required configuration variables are present along with `release_version` (e.g., `v0.2.0` extracted automatically from `VERCEL_GIT_COMMIT_MESSAGE` on `release: v<version>` commits or `APP_VERSION`, otherwise `0.0.0-development`) and `deployment_version` (e.g., `production-<7-char-sha>`, `preview-<7-char-sha>`, or `development`). Ensure **Automatically expose System Environment Variables** is enabled in Vercel Project Settings → Environment Variables. It does not verify connectivity to GitHub or Redis.
 
 ## Configuration for broker operators
 
@@ -99,7 +99,7 @@ Set these required variables in the deployment environment:
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis REST URL |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST token |
 
-Redis provides replay protection, rate limiting, blocklists, and installation-ID caching. The broker fails closed when Redis is not configured. Optional settings include `BLOCKED_REPO_IDS`, `BLOCKED_OWNER_IDS`, `RATE_LIMIT_PER_MINUTE` (default `10`), `OWNER_RATE_LIMIT_PER_MINUTE` (default `20`), and `GLOBAL_RATE_LIMIT_PER_MINUTE` (default `200`). Rate-limit overrides must be positive integers. Runtime blocklists can also be managed in the Redis sets `gl:blocked:repos` and `gl:blocked:owners` (numeric IDs).
+Redis provides replay protection, rate limiting, blocklists, and installation-ID caching. The broker fails closed when Redis is not configured. Optional settings include `ALLOWED_REPO_IDS`, `ALLOWED_OWNER_IDS` (allowlist mode when set), `BLOCKED_REPO_IDS`, `BLOCKED_OWNER_IDS`, `RATE_LIMIT_PER_MINUTE` (default `10`), `OWNER_RATE_LIMIT_PER_MINUTE` (default `20`), and `GLOBAL_RATE_LIMIT_PER_MINUTE` (default `200`). Rate-limit overrides must be positive integers. Runtime blocklists can also be managed in the Redis sets `gl:blocked:repos` and `gl:blocked:owners` (numeric IDs).
 
 Recommended GitHub App settings: request only the permissions in the allowlist above, disable webhooks if unused, and rotate the private key if it may have been exposed.
 
