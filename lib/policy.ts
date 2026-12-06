@@ -2,10 +2,11 @@ import type { VerifiedOidcClaims } from './oidc.js'
 
 import { BrokerHttpError } from './oidc.js'
 
-export const POLICY_FILE_PATH = '.github/gh-token-policy.json'
+export const POLICY_FILE_PATH = '.github/eggy-token-policy.json'
 
 const MAX_POLICY_BYTES = 16_384
 const MAX_RULES = 20
+const MAX_EVENTS_PER_RULE = 20
 
 // Hard ceiling permission allowed by broker (workflows:write is not allowed).
 // The broker will reject any policy that requests permissions outside this set.
@@ -17,9 +18,9 @@ const ALLOWED_PERMISSIONS = new Set([
   'metadata'
 ])
 
-const WORKFLOW_REGEX = /^[A-Za-z0-9_.-]+\.(ya?ml)$/
-const BRANCH_REGEX = /^[A-Za-z0-9_./-]+$/
-const EVENT_REGEX = /^[a-z_]+$/
+const WORKFLOW_REGEX = /^[A-Za-z0-9_.-]{1,100}\.(ya?ml)$/
+const BRANCH_REGEX = /^[A-Za-z0-9_./-]{1,255}$/
+const EVENT_REGEX = /^[a-z_]{1,64}$/
 
 export interface DynamicPolicyRule {
   workflow: string
@@ -44,7 +45,7 @@ export function parseAndValidatePolicy(
   try {
     parsed = JSON.parse(rawJson)
   } catch {
-    throw new BrokerHttpError(403, `Invalid JSON in ${POLICY_FILE_PATH}.`)
+    throw new BrokerHttpError(403, `Invalid JSON in repository policy file.`)
   }
 
   if (
@@ -72,13 +73,20 @@ export function parseAndValidatePolicy(
       throw new BrokerHttpError(403, `Invalid workflow filename in policy rule #${idx + 1}.`)
     }
 
-    if (typeof branch !== 'string' || !BRANCH_REGEX.test(branch) || branch.includes('..')) {
+    if (
+      typeof branch !== 'string' ||
+      !BRANCH_REGEX.test(branch) ||
+      branch.includes('..') ||
+      branch.startsWith('/') ||
+      branch.endsWith('/')
+    ) {
       throw new BrokerHttpError(403, `Invalid branch name in policy rule #${idx + 1}.`)
     }
 
     if (
       !Array.isArray(events) ||
       events.length === 0 ||
+      events.length > MAX_EVENTS_PER_RULE ||
       !events.every((e) => typeof e === 'string' && EVENT_REGEX.test(e))
     ) {
       throw new BrokerHttpError(403, `Invalid events array in policy rule #${idx + 1}.`)
@@ -113,7 +121,7 @@ export function parseAndValidatePolicy(
     return {
       workflow,
       branch,
-      events: events as string[],
+      events: [...new Set(events as string[])],
       permissions: validatedPerms
     }
   })
@@ -125,23 +133,31 @@ export function matchPolicy(
   claims: VerifiedOidcClaims,
   config: RepoPolicyConfig
 ): DynamicPolicyRule {
+  let workflowMatched = false
+
+  // Several rules may target the same workflow/branch with different events
+  // (and permissions). The first rule matching workflow, branch AND event wins.
   for (const rule of config.policies) {
     const expectedRef = `${claims.repository}/.github/workflows/${rule.workflow}@refs/heads/${rule.branch}`
 
-    if (claims.jobWorkflowRef === expectedRef) {
-      if (!rule.events.includes(claims.eventName)) {
-        throw new BrokerHttpError(
-          403,
-          `Event '${claims.eventName}' is not permitted for ${rule.workflow} in ${POLICY_FILE_PATH}.`
-        )
-      }
+    if (claims.jobWorkflowRef !== expectedRef) continue
 
+    workflowMatched = true
+
+    if (rule.events.includes(claims.eventName)) {
       return rule
     }
   }
 
+  if (workflowMatched) {
+    throw new BrokerHttpError(
+      403,
+      `Event '${claims.eventName}' is not permitted for this workflow by the repository policy.`
+    )
+  }
+
   throw new BrokerHttpError(
     403,
-    `Workflow ref '${claims.jobWorkflowRef}' is not authorized by ${POLICY_FILE_PATH}.`
+    `Workflow ref '${claims.jobWorkflowRef}' is not authorized by the repository policy.`
   )
 }
