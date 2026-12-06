@@ -30,18 +30,20 @@ const claims: VerifiedOidcClaims = {
 
 const installationCache = new Map<string, string>()
 let installationStatus = 200
-let installationAccountId: number | undefined
+let installationAccountId: number | null = 456
 let tokenStatuses: number[] = []
 let policyContent: string | null = null
+let policyResponseOverride: unknown = undefined
 let revokeStatus = 204
 let requests: Array<{ url: string; method: string; body: unknown }> = []
 
 function resetMockState(): void {
   installationCache.clear()
   installationStatus = 200
-  installationAccountId = undefined
+  installationAccountId = 456
   tokenStatuses = []
   policyContent = null
+  policyResponseOverride = undefined
   revokeStatus = 204
   requests = []
 }
@@ -89,7 +91,7 @@ const mockFetch: typeof fetch = async (input, init) => {
 
   if (url.pathname.endsWith('/installation') && method === 'GET') {
     return Response.json(
-      installationAccountId === undefined ? { id: 789 } : { id: 789, account: { id: installationAccountId } },
+      installationAccountId === null ? { id: 789 } : { id: 789, account: { id: installationAccountId } },
       { status: installationStatus }
     )
   }
@@ -112,9 +114,13 @@ const mockFetch: typeof fetch = async (input, init) => {
   }
 
   if (url.pathname.includes('/contents/')) {
+    if (policyResponseOverride !== undefined) {
+      return Response.json(policyResponseOverride)
+    }
     if (policyContent === null) return Response.json({}, { status: 404 })
 
     return Response.json({
+      type: 'file',
       content: Buffer.from(policyContent).toString('base64'),
       encoding: 'base64'
     })
@@ -256,7 +262,7 @@ test('reports a missing policy and still revokes the temporary token', async () 
   })
 })
 
-test('rejects an installation that belongs to a different account', async () => {
+test('rejects an installation that belongs to a different account or lacks account.id', async () => {
   await withGitHubMocks(async () => {
     installationAccountId = 999
     const previousError = console.error
@@ -267,8 +273,40 @@ test('rejects an installation that belongs to a different account', async () => 
         mintScopedToken(claims, { contents: 'read' }),
         (error: unknown) => error instanceof BrokerHttpError && error.status === 403
       )
+
+      installationAccountId = null
+      await assert.rejects(
+        mintScopedToken(claims, { contents: 'read' }),
+        (error: unknown) => error instanceof BrokerHttpError && error.status === 502
+      )
     } finally {
       console.error = previousError
     }
+  })
+})
+
+test('rejects symlink and directory policy paths while still revoking temporary token', async () => {
+  await withGitHubMocks(async () => {
+    policyResponseOverride = {
+      type: 'file',
+      target: 'other.json',
+      content: Buffer.from('{"policies":[]}').toString('base64'),
+      encoding: 'base64'
+    }
+
+    await assert.rejects(
+      fetchRepoPolicyFile(claims),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 403 && /symlinks/i.test(error.message)
+    )
+    assert.ok(requests.some(({ url, method }) => url.endsWith('/installation/token') && method === 'DELETE'))
+  })
+
+  await withGitHubMocks(async () => {
+    policyResponseOverride = [{ name: 'nested.json', type: 'file' }]
+
+    await assert.rejects(
+      fetchRepoPolicyFile(claims),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 403 && /regular file/i.test(error.message)
+    )
   })
 })

@@ -54,7 +54,7 @@ function stringClaim(
 export async function verifyGitHubOidcToken(
   token: string
 ): Promise<VerifiedOidcClaims> {
-  const expectedAudience = env.OIDC_AUDIENCE?.trim()
+  const expectedAudience = env.OIDC_AUDIENCE?.trim().replace(/\/+$/, '')
 
   if (!expectedAudience) {
     throw new BrokerHttpError(503, 'Broker configuration incomplete.')

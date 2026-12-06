@@ -46,7 +46,7 @@ async function withJwksResponse<T>(run: () => Promise<T>): Promise<T> {
 
 test('verifies a GitHub OIDC token and maps its identity claims', async () => {
   const previousAudience = process.env.OIDC_AUDIENCE
-  process.env.OIDC_AUDIENCE = AUDIENCE
+  process.env.OIDC_AUDIENCE = `${AUDIENCE}/`
 
   try {
     await withJwksResponse(async () => {

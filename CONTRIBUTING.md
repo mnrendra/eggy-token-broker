@@ -56,12 +56,12 @@ Every contribution must preserve these core security guarantees:
 
 - **1 Pull Request = 1 Issue**:
   - The Pull Request title **must match** the linked Issue title exactly.
-  - Link the single relevant Issue (`Closes #<number>` and `issues:`); merging the PR automatically closes the Issue.
+  - `issues:` and `commits:` in the PR description are populated automatically by `eggy-gitops`, and merging the PR automatically closes the linked Issue.
 - **Any branch → `dev` (Squash & Merge)**:
   - Title & resulting squash commit message match the PR title (`<type>: <summary>`). Never commit `.env` or `.env.local`.
 - **`dev` → `main` (Create a Merge Commit — never Squash or Rebase)**:
   - Title & resulting merge commit message **must** be `release: v<version>` (e.g., `release: v1.0.0`).
-  - Include concise release notes under `release notes:` in the PR description.
+  - Include a concise release note summary in the PR description (`issues:` and `commits:` will be placed below it automatically).
   - If `v<version>` increments the **MAJOR** version number, you **must** include `BREAKING CHANGE: <explanation>` in **both** the Pull Request description and the merge commit description.
   - If `v<version>` is lower than or equal to the latest existing release tag, CI blocks the PR and asks you to rename it.
   - Once merged to `main`, GitHub Actions automatically publishes Git tag `v<version>`, creates the GitHub Release notes, and updates floating `v<major>` and `v<major>.<minor>` tags.

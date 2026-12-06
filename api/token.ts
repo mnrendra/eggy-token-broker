@@ -1,5 +1,5 @@
 import { BrokerHttpError, verifyGitHubOidcToken } from '../lib/oidc.js'
-import { matchPolicy, parseAndValidatePolicy } from '../lib/policy.js'
+import { assertCandidateWorkflowRef, matchPolicy, parseAndValidatePolicy } from '../lib/policy.js'
 import { assertNotBlocked, consumeOidcJti, enforceRateLimits } from '../lib/store.js'
 import { fetchRepoPolicyFile, mintScopedToken } from '../lib/github-app.js'
 
@@ -11,7 +11,9 @@ const NO_STORE_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store, no-cache, must-revalidate, private',
   Pragma: 'no-cache',
-  'X-Content-Type-Options': 'nosniff'
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer'
 }
 
 function jsonResponse(
@@ -91,6 +93,8 @@ export function createTokenHandler(
       await dependencies.assertNotBlocked(claims.repositoryId, claims.ownerId)
       await dependencies.enforceRateLimits(claims.repositoryId, claims.ownerId)
       await dependencies.consumeOidcJti(claims.jti, claims.expiresAt)
+
+      assertCandidateWorkflowRef(claims)
 
       const rawPolicy = await dependencies.fetchRepoPolicyFile(claims)
       const policyConfig = parseAndValidatePolicy(rawPolicy)

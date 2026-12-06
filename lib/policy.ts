@@ -129,6 +129,47 @@ export function parseAndValidatePolicy(
   return { policies }
 }
 
+/**
+ * Fast claim-level pre-check before minting any temporary GitHub token:
+ * only in-repository workflows running on a branch ref (`@refs/heads/<branch>`)
+ * can ever match a repository policy rule.
+ */
+export function assertCandidateWorkflowRef(
+  claims: VerifiedOidcClaims
+): void {
+  const prefix = `${claims.repository}/.github/workflows/`
+  if (!claims.jobWorkflowRef.startsWith(prefix)) {
+    throw new BrokerHttpError(
+      403,
+      `Workflow ref '${claims.jobWorkflowRef}' is not authorized by the repository policy.`
+    )
+  }
+
+  const remainder = claims.jobWorkflowRef.slice(prefix.length)
+  const atHeadsIdx = remainder.indexOf('@refs/heads/')
+  if (atHeadsIdx <= 0) {
+    throw new BrokerHttpError(
+      403,
+      `Workflow ref '${claims.jobWorkflowRef}' is not authorized by the repository policy.`
+    )
+  }
+
+  const workflow = remainder.slice(0, atHeadsIdx)
+  const branch = remainder.slice(atHeadsIdx + '@refs/heads/'.length)
+  if (
+    !WORKFLOW_REGEX.test(workflow) ||
+    !BRANCH_REGEX.test(branch) ||
+    branch.includes('..') ||
+    branch.startsWith('/') ||
+    branch.endsWith('/')
+  ) {
+    throw new BrokerHttpError(
+      403,
+      `Workflow ref '${claims.jobWorkflowRef}' is not authorized by the repository policy.`
+    )
+  }
+}
+
 export function matchPolicy(
   claims: VerifiedOidcClaims,
   config: RepoPolicyConfig
