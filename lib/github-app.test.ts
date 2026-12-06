@@ -24,11 +24,13 @@ const claims: VerifiedOidcClaims = {
   eventName: 'push',
   actor: 'octocat',
   runId: '789',
-  jti: 'unit-test-jti'
+  jti: 'unit-test-jti',
+  expiresAt: 1_900_000_000
 }
 
 const installationCache = new Map<string, string>()
 let installationStatus = 200
+let installationAccountId: number | undefined
 let tokenStatuses: number[] = []
 let policyContent: string | null = null
 let revokeStatus = 204
@@ -37,6 +39,7 @@ let requests: Array<{ url: string; method: string; body: unknown }> = []
 function resetMockState(): void {
   installationCache.clear()
   installationStatus = 200
+  installationAccountId = undefined
   tokenStatuses = []
   policyContent = null
   revokeStatus = 204
@@ -86,7 +89,7 @@ const mockFetch: typeof fetch = async (input, init) => {
 
   if (url.pathname.endsWith('/installation') && method === 'GET') {
     return Response.json(
-      { id: 789 },
+      installationAccountId === undefined ? { id: 789 } : { id: 789, account: { id: installationAccountId } },
       { status: installationStatus }
     )
   }
@@ -102,7 +105,7 @@ const mockFetch: typeof fetch = async (input, init) => {
     if (status !== 201) return Response.json({}, { status })
 
     return Response.json({
-      token: 'ghs-unit-test-token',
+      token: 'ghs_unitTestToken0123456789',
       expires_at: '2030-01-01T00:00:00Z',
       permissions: (body as { permissions: Record<string, string> }).permissions
     })
@@ -155,14 +158,14 @@ test('mints a repository-scoped token with the requested permissions', async () 
     const minted = await mintScopedToken(claims, { contents: 'read' })
 
     assert.deepEqual(minted, {
-      token: 'ghs-unit-test-token',
+      token: 'ghs_unitTestToken0123456789',
       expiresAt: '2030-01-01T00:00:00Z',
       permissions: { contents: 'read' }
     })
 
     const tokenRequest = requests.find(({ url, method }) => url.includes('/access_tokens') && method === 'POST')
     assert.deepEqual(tokenRequest?.body, {
-      repositories: ['example'],
+      repository_ids: [123],
       permissions: { contents: 'read' }
     })
   })
@@ -175,7 +178,7 @@ test('refreshes a stale cached installation ID after GitHub returns 404', async 
 
     const minted = await mintScopedToken(claims, { contents: 'read' })
 
-    assert.equal(minted.token, 'ghs-unit-test-token')
+    assert.equal(minted.token, 'ghs_unitTestToken0123456789')
     assert.equal(installationCache.get('gl:inst:123'), '789')
     assert.equal(requests.filter(({ url, method }) => url.includes('/access_tokens') && method === 'POST').length, 2)
   })
@@ -227,6 +230,45 @@ test('records a failed temporary-token revocation without hiding the policy', as
       assert.equal(warnings.length, 1)
     } finally {
       console.warn = previousWarn
+    }
+  })
+})
+
+test('reads the policy only from .github/eggy-token-policy.json', async () => {
+  await withGitHubMocks(async () => {
+    policyContent = '{"policies":[]}'
+
+    assert.equal(await fetchRepoPolicyFile(claims), '{"policies":[]}')
+
+    const contentRequests = requests.filter(({ url }) => url.includes('/contents/'))
+    assert.equal(contentRequests.length, 1)
+    assert.ok(contentRequests[0].url.endsWith('/contents/.github/eggy-token-policy.json'))
+  })
+})
+
+test('reports a missing policy and still revokes the temporary token', async () => {
+  await withGitHubMocks(async () => {
+    await assert.rejects(
+      fetchRepoPolicyFile(claims),
+      (error: unknown) => error instanceof BrokerHttpError && error.status === 403 && /eggy-token-policy\.json/.test(error.message)
+    )
+    assert.ok(requests.some(({ url, method }) => url.endsWith('/installation/token') && method === 'DELETE'))
+  })
+})
+
+test('rejects an installation that belongs to a different account', async () => {
+  await withGitHubMocks(async () => {
+    installationAccountId = 999
+    const previousError = console.error
+    console.error = () => {}
+
+    try {
+      await assert.rejects(
+        mintScopedToken(claims, { contents: 'read' }),
+        (error: unknown) => error instanceof BrokerHttpError && error.status === 403
+      )
+    } finally {
+      console.error = previousError
     }
   })
 })
